@@ -5,14 +5,12 @@ from rest_framework_simplejwt.views import TokenObtainPairView
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
 from django.db.models import Q
 
-from .models import CustomUser, PermissionItem, RolePermission, Building, Equipment, DrawingDocument
+from .models import CustomUser, PermissionItem, RolePermission, DrawingDocument
 from .serializers import (
     UserSerializer, 
     UserCreateUpdateSerializer,
     PermissionItemSerializer, 
     RolePermissionSerializer,
-    BuildingSerializer, 
-    EquipmentSerializer, 
     DrawingDocumentSerializer
 )
 
@@ -61,16 +59,6 @@ class RolePermissionViewSet(viewsets.ModelViewSet):
         return Response(RolePermissionSerializer(role_perm).data)
 
 
-class BuildingViewSet(viewsets.ModelViewSet):
-    queryset = Building.objects.all()
-    serializer_class = BuildingSerializer
-
-
-class EquipmentViewSet(viewsets.ModelViewSet):
-    queryset = Equipment.objects.all()
-    serializer_class = EquipmentSerializer
-
-
 class DrawingDocumentViewSet(viewsets.ModelViewSet):
     queryset = DrawingDocument.objects.all()
     serializer_class = DrawingDocumentSerializer
@@ -92,6 +80,7 @@ class DrawingDocumentViewSet(viewsets.ModelViewSet):
         title = params.get('title', None)
         functional_location = params.get('functional_location', None) or params.get('functionalLocation', None)
         equipment = params.get('equipment_number', None) or params.get('equipmentNumber', None) or params.get('equipment', None)
+        tag_filter = params.get('tag', None) or params.get('tags', None)
         status_filter = params.get('status', None)
         format_filter = params.get('format', None)
 
@@ -104,7 +93,7 @@ class DrawingDocumentViewSet(viewsets.ModelViewSet):
                     Q(user_name__icontains=pattern) | Q(user__username__icontains=pattern) | Q(sub1__icontains=pattern) |
                     Q(sub2__icontains=pattern) | Q(manufacturer__icontains=pattern) | Q(discipline_code__icontains=pattern) |
                     Q(cost_center__icontains=pattern) | Q(wbs__icontains=pattern) | Q(functional_location__icontains=pattern) |
-                    Q(keywords__icontains=pattern) | Q(file_name__icontains=pattern)
+                    Q(keywords__icontains=pattern) | Q(file_name__icontains=pattern) | Q(tags__icontains=pattern) | Q(annotations_kv__icontains=pattern)
                 )
             elif sq.startswith('*') and len(sq) > 1:
                 pattern = sq[1:]
@@ -112,7 +101,7 @@ class DrawingDocumentViewSet(viewsets.ModelViewSet):
                     Q(title__iendswith=pattern) | Q(document__iendswith=pattern) | Q(drawing__iendswith=pattern) |
                     Q(user_name__iendswith=pattern) | Q(user__username__iendswith=pattern) | Q(sub1__iendswith=pattern) |
                     Q(sub2__iendswith=pattern) | Q(manufacturer__iendswith=pattern) | Q(discipline_code__iendswith=pattern) |
-                    Q(keywords__icontains=pattern) | Q(file_name__iendswith=pattern)
+                    Q(keywords__icontains=pattern) | Q(file_name__iendswith=pattern) | Q(tags__icontains=pattern) | Q(annotations_kv__icontains=pattern)
                 )
             elif sq.endswith('*') and len(sq) > 1:
                 pattern = sq[:-1]
@@ -120,7 +109,7 @@ class DrawingDocumentViewSet(viewsets.ModelViewSet):
                     Q(title__istartswith=pattern) | Q(document__istartswith=pattern) | Q(drawing__istartswith=pattern) |
                     Q(user_name__istartswith=pattern) | Q(user__username__istartswith=pattern) | Q(sub1__istartswith=pattern) |
                     Q(sub2__istartswith=pattern) | Q(manufacturer__istartswith=pattern) | Q(discipline_code__istartswith=pattern) |
-                    Q(keywords__icontains=pattern) | Q(file_name__istartswith=pattern)
+                    Q(keywords__icontains=pattern) | Q(file_name__istartswith=pattern) | Q(tags__icontains=pattern) | Q(annotations_kv__icontains=pattern)
                 )
             else:
                 q_filter = (
@@ -128,7 +117,7 @@ class DrawingDocumentViewSet(viewsets.ModelViewSet):
                     Q(user_name__icontains=sq) | Q(user__username__icontains=sq) | Q(sub1__icontains=sq) |
                     Q(sub2__icontains=sq) | Q(manufacturer__icontains=sq) | Q(discipline_code__icontains=sq) |
                     Q(cost_center__icontains=sq) | Q(wbs__icontains=sq) | Q(functional_location__icontains=sq) |
-                    Q(keywords__icontains=sq) | Q(file_name__icontains=sq)
+                    Q(keywords__icontains=sq) | Q(file_name__icontains=sq) | Q(tags__icontains=sq) | Q(annotations_kv__icontains=sq)
                 )
             qs = qs.filter(q_filter)
 
@@ -157,7 +146,7 @@ class DrawingDocumentViewSet(viewsets.ModelViewSet):
             qs = qs.filter(wbs__icontains=wbs)
 
         if building and building != 'All':
-            qs = qs.filter(Q(building__code__icontains=building) | Q(building_code__icontains=building))
+            qs = qs.filter(annotations_kv__icontains=building)
 
         if title:
             qs = qs.filter(title__icontains=title)
@@ -166,7 +155,10 @@ class DrawingDocumentViewSet(viewsets.ModelViewSet):
             qs = qs.filter(functional_location__icontains=functional_location)
 
         if equipment and equipment != 'All':
-            qs = qs.filter(Q(equipment__code__icontains=equipment) | Q(equipment_code__icontains=equipment))
+            qs = qs.filter(annotations_kv__icontains=equipment)
+
+        if tag_filter:
+            qs = qs.filter(tags__icontains=tag_filter)
 
         if status_filter and status_filter != 'All':
             qs = qs.filter(status=status_filter)
@@ -217,3 +209,4 @@ def get_complete_mock_data(request):
         'rolePermissions': role_permissions_dict,
         'roleDescriptions': role_descriptions_dict,
     })
+

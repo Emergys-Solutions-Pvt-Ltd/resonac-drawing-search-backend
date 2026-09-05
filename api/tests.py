@@ -19,12 +19,11 @@ class ApiEndpointTests(TestCase):
             document='DOC-999',
             version='v1.0',
             user_name='testuser',
-            building_code='B-12',
+            annotations_kv={'building': 'B-12', 'equipment': 'EQ-999'},
             drawing='DWG-999',
             title='Test Drawing Title',
             sub1='Eng',
             sub2='Test',
-            equipment_code='EQ-999',
             status='Approved',
             file_name='test.pdf'
         )

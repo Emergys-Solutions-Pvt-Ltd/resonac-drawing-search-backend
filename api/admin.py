@@ -1,6 +1,6 @@
 from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin
-from .models import CustomUser, PermissionItem, RolePermission, Building, Equipment, DrawingDocument
+from .models import CustomUser, PermissionItem, RolePermission, DrawingDocument
 
 @admin.register(CustomUser)
 class CustomUserAdmin(UserAdmin):
@@ -40,40 +40,40 @@ class RolePermissionAdmin(admin.ModelAdmin):
     get_permissions_count.short_description = 'Permissions Count'
 
 
-@admin.register(Building)
-class BuildingAdmin(admin.ModelAdmin):
-    list_display = ('id', 'code', 'name')
-    search_fields = ('code', 'name')
-    ordering = ('code',)
-
-
-@admin.register(Equipment)
-class EquipmentAdmin(admin.ModelAdmin):
-    list_display = ('id', 'code', 'name')
-    search_fields = ('code', 'name')
-    ordering = ('code',)
-
-
 @admin.register(DrawingDocument)
 class DrawingDocumentAdmin(admin.ModelAdmin):
     list_display = (
         'id', 'st', 'document', 'version', 'title', 
-        'effective_user', 'effective_building', 'effective_equipment', 
-        'status', 'last_modified', 'file_name'
+        'effective_user', 'status', 'tags_preview', 'last_modified', 'file_name'
     )
-    list_filter = ('status', 'st', 'building', 'equipment')
-    search_fields = ('document', 'title', 'sub1', 'sub2', 'file_name', 'user_name', 'building_code', 'equipment_code')
+    list_editable = ('status', 'st')
+    list_filter = ('status', 'st')
+    search_fields = ('document', 'title', 'sub1', 'sub2', 'file_name', 'user_name', 'keywords', 'manufacturer', 'discipline_code')
     ordering = ('-id',)
-    raw_id_fields = ('user', 'building', 'equipment')
+    raw_id_fields = ('user',)
+    fieldsets = (
+        ('Document Identity', {
+            'fields': ('st', 'document', 'version', 'title', 'status', 'file_name', 'document_file')
+        }),
+        ('Annotations & Tags', {
+            'fields': ('annotations_kv', 'tags', 'keywords')
+        }),
+        ('Subtitles & Classifications', {
+            'fields': ('sub1', 'sub2', 'manufacturer', 'discipline_code', 'cost_center', 'wbs', 'functional_location')
+        }),
+        ('Associations & Codes', {
+            'fields': ('user', 'user_name', 'drawing')
+        }),
+    )
 
     def effective_user(self, obj):
         return obj.effective_user
     effective_user.short_description = 'User'
 
-    def effective_building(self, obj):
-        return obj.effective_building
-    effective_building.short_description = 'Building'
+    def tags_preview(self, obj):
+        if isinstance(obj.tags, list):
+            return ", ".join(obj.tags)
+        return ""
+    tags_preview.short_description = 'Tags'
 
-    def effective_equipment(self, obj):
-        return obj.effective_equipment
-    effective_equipment.short_description = 'Equipment'
+

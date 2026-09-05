@@ -1,8 +1,11 @@
 from django.core.management.base import BaseCommand
-from api.models import CustomUser, PermissionItem, RolePermission, Building, Equipment, DrawingDocument
+from api.models import CustomUser, PermissionItem, RolePermission, DrawingDocument
+import os
+import shutil
+from django.conf import settings
 
 class Command(BaseCommand):
-    help = "Seeds initial database data for Resonac Drawing Search (Users, Permissions, Roles, Buildings, Equipments, Documents)"
+    help = "Seeds initial database data for Resonac Drawing Search (Users, Permissions, Roles, Drawing Documents with Annotations)"
 
     def handle(self, *args, **kwargs):
         self.stdout.write(self.style.NOTICE("Starting database seeding..."))
@@ -35,7 +38,7 @@ class Command(BaseCommand):
             { "key": "view", "name": "View drawings", "description": "View full drawing details, version history, and previews." },
             { "key": "download", "name": "Download drawings", "description": "Download source files or PDFs for offline usage." },
             { "key": "manage_users", "name": "Manage Users", "description": "Add, modify roles, and change system access status for users." },
-            { "key": "manage_metadata", "name": "Manage MetaData", "description": "Add, edit, or configure drawing building and equipment tags." }
+            { "key": "manage_metadata", "name": "Manage MetaData", "description": "Add, edit, or configure drawing metadata and annotations." }
         ]
 
         perm_objects = {}
@@ -82,7 +85,6 @@ class Command(BaseCommand):
             { "username": "fiona.gallagher", "name": "Fiona Gallagher", "email": "fiona.g@resonac.com", "role": "Engineer", "status": "Active", "avatarColor": "#0ea5e9" }
         ]
 
-        user_objects = {}
         for u in users_data:
             user_obj, u_created = CustomUser.objects.get_or_create(
                 username=u["username"],
@@ -99,68 +101,137 @@ class Command(BaseCommand):
             if u_created:
                 user_obj.set_password("password123")
                 user_obj.save()
-            user_objects[u["username"]] = user_obj
         self.stdout.write(self.style.SUCCESS(f"Seeded {len(users_data)} test users."))
 
-        # 5. Buildings & Equipments
-        buildings_set = {"B-12", "B-01", "HQ-1", "B-05", "C-02", "Site-A", "B-18", "Condo-X"}
-        equipment_set = {"EQ-044", "EQ-201", "EQ-551", "EQ-552", "EQ-009"}
+        # 5. Clear All Existing Drawing Documents from DB
+        self.stdout.write(self.style.WARNING("Clearing all existing Drawing Document records from DB..."))
+        deleted_count, _ = DrawingDocument.objects.all().delete()
+        self.stdout.write(self.style.SUCCESS(f"Deleted {deleted_count} existing Drawing Document records."))
 
-        building_objects = {}
-        for b_code in buildings_set:
-            b_obj, _ = Building.objects.get_or_create(code=b_code, defaults={"name": f"Building {b_code}"})
-            building_objects[b_code] = b_obj
+        # 6. Create Drawing Documents for all files from api/assets/dwg_samples
+        dwg_samples_dir = os.path.join(settings.BASE_DIR, "api", "assets", "dwg_samples")
+        media_drawings_dir = os.path.join(settings.MEDIA_ROOT, "drawings")
+        os.makedirs(media_drawings_dir, exist_ok=True)
 
-        equipment_objects = {}
-        for e_code in equipment_set:
-            e_obj, _ = Equipment.objects.get_or_create(code=e_code, defaults={"name": f"Equipment {e_code}"})
-            equipment_objects[e_code] = e_obj
+        if not os.path.exists(dwg_samples_dir):
+            self.stdout.write(self.style.ERROR(f"Directory not found: {dwg_samples_dir}"))
+            return
 
-        self.stdout.write(self.style.SUCCESS("Seeded buildings and equipment."))
+        sample_files = sorted([
+            f for f in os.listdir(dwg_samples_dir)
+            if os.path.isfile(os.path.join(dwg_samples_dir, f)) and not f.endswith('.md')
+        ])
 
-        # 6. Documents
-        files_data = [
-            { "id": 1, "st": "A", "document": "DOC-101", "version": "v1.0", "user": "NJagtap", "building": "B-12", "drawing": "N/A", "title": "Nikhil Jagtap Resume", "sub1": "HR", "sub2": "Resume", "equipment": "N/A", "manufacturer": "Resonac HR", "discipline_code": "ADMIN", "cost_center": "1001", "wbs": "WBS-HR-01", "functional_location": "HQ-FL-01", "status": "Approved", "lastModified": "2026-06-20", "fileName": "Nikhil_Jagtap_Resume.pdf" },
-            { "id": 2, "st": "A", "document": "DOC-102", "version": "v1.0", "user": "ANahar", "building": "B-12", "drawing": "N/A", "title": "Abhishek Nahar Resume", "sub1": "HR", "sub2": "Resume", "equipment": "N/A", "manufacturer": "Resonac HR", "discipline_code": "ADMIN", "cost_center": "1001", "wbs": "WBS-HR-02", "functional_location": "HQ-FL-01", "status": "Approved", "lastModified": "2026-06-21", "fileName": "Resume I Abhishek Nahar.pdf" },
-            { "id": 3, "st": "A", "document": "DOC-103", "version": "v1.1", "user": "JDoe", "building": "B-01", "drawing": "N/A", "title": "SXR Static Calculations", "sub1": "Engineering", "sub2": "Static Analysis", "equipment": "EQ-044", "manufacturer": "Acme Corp", "discipline_code": "MECH", "cost_center": "50012", "wbs": "WBS-ENG-03", "functional_location": "LOC-REACTOR-1", "status": "Approved", "lastModified": "2026-06-22", "fileName": "SXR_Static_11_12_25.pdf" },
-            { "id": 4, "st": "B", "document": "DOC-104", "version": "v2.0", "user": "MJohnson", "building": "HQ-1", "drawing": "N/A", "title": "ServiceNow Basics Training", "sub1": "IT", "sub2": "Training Manual", "equipment": "N/A", "manufacturer": "ServiceNow", "discipline_code": "IT", "cost_center": "2005", "wbs": "WBS-IT-04", "functional_location": "HQ-FL-02", "status": "Approved", "lastModified": "2026-06-18", "fileName": "ServiceNow BasicsRf.pdf" },
-            { "id": 5, "st": "A", "document": "DOC-105", "version": "v1.0", "user": "ASmith", "building": "HQ-1", "drawing": "N/A", "title": "Zywave Symposium Tickets", "sub1": "Admin", "sub2": "Tickets", "equipment": "N/A", "manufacturer": "Zywave Inc", "discipline_code": "ADMIN", "cost_center": "1002", "wbs": "WBS-ADM-05", "functional_location": "HQ-FL-03", "status": "Approved", "lastModified": "2026-06-23", "fileName": "Ticket(s)_For_AI-Native_Engineering_Symposium_at_Zywave_2026.pdf" },
-            { "id": 6, "st": "A", "document": "DWG-201", "version": "v2.4", "user": "RKumar", "building": "B-05", "drawing": "DWG-X92", "title": "Architectural - Scaling & Multileaders", "sub1": "Structure", "sub2": "Floor 1", "equipment": "N/A", "manufacturer": "Autodesk", "discipline_code": "ARCH", "cost_center": "50012", "wbs": "WBS-ARC-06", "functional_location": "LOC-B05-F1", "status": "Approved", "lastModified": "2026-06-19", "fileName": "architectural_-_annotation_scaling_and_multileaders.dwg" },
-            { "id": 7, "st": "A", "document": "DWG-202", "version": "v3.0", "user": "RKumar", "building": "B-05", "drawing": "DWG-X93", "title": "Architectural Example - Imperial", "sub1": "Structure", "sub2": "General", "equipment": "N/A", "manufacturer": "Autodesk", "discipline_code": "ARCH", "cost_center": "50012", "wbs": "WBS-ARC-07", "functional_location": "LOC-B05-GEN", "status": "Approved", "lastModified": "2026-06-20", "fileName": "architectural_example-imperial.dwg" },
-            { "id": 8, "st": "A", "document": "DWG-203", "version": "v1.2", "user": "PLee", "building": "C-02", "drawing": "DWG-Y11", "title": "Blocks and Tables - Metric", "sub1": "Layout", "sub2": "Details", "equipment": "EQ-201", "manufacturer": "Acme Corp", "discipline_code": "ELEC", "cost_center": "3004", "wbs": "WBS-ELE-08", "functional_location": "LOC-C02-GRID", "status": "Approved", "lastModified": "2026-06-21", "fileName": "blocks_and_tables_-_metric.dwg" },
-            { "id": 9, "st": "A", "document": "DWG-204", "version": "v2.1", "user": "JSmith", "building": "Site-A", "drawing": "DWG-C10", "title": "Civil Example - Imperial", "sub1": "Civil", "sub2": "Landscaping", "equipment": "N/A", "manufacturer": "Caterpillar", "discipline_code": "CIVIL", "cost_center": "4001", "wbs": "WBS-CIV-09", "functional_location": "SITE-A-NORTH", "status": "Approved", "lastModified": "2026-06-22", "fileName": "civil_example-imperial.dwg" },
-            { "id": 10, "st": "B", "document": "DWG-205", "version": "v1.0", "user": "TBrown", "building": "B-18", "drawing": "DWG-M02", "title": "Mechanical Example - Imperial", "sub1": "Mechanical", "sub2": "Piping", "equipment": "EQ-551", "manufacturer": "General Electric", "discipline_code": "MECH", "cost_center": "50012", "wbs": "WBS-MCH-10", "functional_location": "LOC-PIPE-B18", "status": "Draft", "lastModified": "2026-06-15", "fileName": "mechanical_example-imperial.dwg" },
-            { "id": 11, "st": "A", "document": "DWG-206", "version": "v1.1", "user": "TBrown", "building": "B-18", "drawing": "DWG-M03", "title": "Plot Screening & Fill Patterns", "sub1": "Mechanical", "sub2": "Details", "equipment": "EQ-552", "manufacturer": "General Electric", "discipline_code": "MECH", "cost_center": "50012", "wbs": "WBS-MCH-11", "functional_location": "LOC-PIPE-B18", "status": "Approved", "lastModified": "2026-06-16", "fileName": "plot_screening_and_fill_patterns.dwg" },
-            { "id": 12, "st": "A", "document": "DWG-207", "version": "v4.2", "user": "OWright", "building": "Condo-X", "drawing": "DWG-V01", "title": "Condominium with Skylight", "sub1": "Rendering", "sub2": "Visualization", "equipment": "N/A", "manufacturer": "Skylight Co", "discipline_code": "ARCH", "cost_center": "6009", "wbs": "WBS-CND-12", "functional_location": "LOC-CONDO-ROOF", "status": "Approved", "lastModified": "2026-06-22", "fileName": "visualization_-_condominium_with_skylight.dwg" },
-            { "id": 13, "st": "A", "document": "DWG-208", "version": "v3.1", "user": "OWright", "building": "Condo-X", "drawing": "DWG-V02", "title": "Conference Room Layout", "sub1": "Rendering", "sub2": "Visualization", "equipment": "EQ-009", "manufacturer": "Herman Miller", "discipline_code": "INT", "cost_center": "6009", "wbs": "WBS-CND-13", "functional_location": "LOC-CONF-MAIN", "status": "Approved", "lastModified": "2026-06-23", "fileName": "visualization_-_conference_room.dwg" },
-            { "id": 14, "st": "A", "document": "DWF-301", "version": "v1.0", "user": "PLee", "building": "C-02", "drawing": "DWF-B01", "title": "Blocks and Tables DWF", "sub1": "Layout", "sub2": "Summary", "equipment": "EQ-201", "manufacturer": "Acme Corp", "discipline_code": "ELEC", "cost_center": "3004", "wbs": "WBS-ELE-14", "functional_location": "LOC-C02-GRID", "status": "Approved", "lastModified": "2026-06-14", "fileName": "blocks_and_tables.dwf" }
-        ]
+        self.stdout.write(self.style.NOTICE(f"Found {len(sample_files)} sample files in dwg_samples."))
 
-        for f in files_data:
-            doc_obj, _ = DrawingDocument.objects.update_or_create(
-                id=f["id"],
-                defaults={
-                    "st": f["st"],
-                    "document": f["document"],
-                    "version": f["version"],
-                    "user_name": f["user"],
-                    "building_code": f["building"],
-                    "building": building_objects.get(f["building"]),
-                    "drawing": f["drawing"],
-                    "title": f["title"],
-                    "sub1": f["sub1"],
-                    "sub2": f["sub2"],
-                    "equipment_code": f["equipment"],
-                    "equipment": equipment_objects.get(f["equipment"]),
-                    "manufacturer": f.get("manufacturer", ""),
-                    "discipline_code": f.get("discipline_code", ""),
-                    "cost_center": f.get("cost_center", ""),
-                    "wbs": f.get("wbs", ""),
-                    "functional_location": f.get("functional_location", ""),
-                    "keywords": f.get("keywords", "Piping, Layout, Mechanical, Electrical"),
-                    "status": f["status"],
-                    "file_name": f["fileName"],
-                }
+        buildings = ['B-05', 'B-12', 'B-18', 'C-02', 'Site-A', 'Condo-X', 'HQ-1']
+        equipments = ['EQ-044', 'EQ-101', 'EQ-201', 'EQ-551', 'EQ-909', 'EQ-120']
+        user_names = ['ANahar', 'RKumar', 'PLee', 'JSmith', 'TBrown', 'OWright', 'alice.smith', 'bob.johnson', 'charlie.brown', 'fiona.gallagher']
+        versions = ['v1.0', 'v1.1', 'v1.2', 'v2.0', 'v2.4', 'v3.0', 'v3.1', 'v4.2']
+        statuses = ['Approved', 'Approved', 'Approved', 'Approved', 'Draft', 'Pending', 'Archived']
+        manufacturers = ['Autodesk', 'Resonac Engineering', 'Acme Corp', 'Caterpillar', 'General Electric', 'Skylight Co', 'Herman Miller']
+        cost_centers = ['50012', '4001', '3004', '1001', '6009', '2002']
+        func_locations = ['LOC-B05-F1', 'SITE-A-NORTH', 'LOC-PIPE-B18', 'LOC-C02-GRID', 'HQ-FL-01', 'LOC-CONDO-ROOF']
+
+        created_docs = []
+        for idx, file_name in enumerate(sample_files, start=1):
+            src_file_path = os.path.join(dwg_samples_dir, file_name)
+            dst_file_path = os.path.join(media_drawings_dir, file_name)
+            
+            # Copy sample file to media/drawings if not present
+            if not os.path.exists(dst_file_path):
+                shutil.copy2(src_file_path, dst_file_path)
+
+            ext = os.path.splitext(file_name)[1].lstrip('.').lower()
+            base_name = os.path.splitext(file_name)[0]
+            
+            # Clean title
+            title = base_name.replace('_', ' ').replace('-', ' ').title()
+            if ext in ['dxf', 'dwf', 'bak']:
+                title = f"{title} ({ext.upper()})"
+
+            # Classification
+            f_upper = file_name.upper()
+            if file_name.startswith('SD-'):
+                sub1, sub2 = 'Storm Drainage', 'Civil Details'
+                disc = 'CIVIL'
+                doc_code = f"SD-{idx:03d}"
+            elif file_name.startswith('SS-'):
+                sub1, sub2 = 'Sanitary Sewer', 'Piping & Septic'
+                disc = 'MECH'
+                doc_code = f"SS-{idx:03d}"
+            elif file_name.startswith('ST-'):
+                sub1 = 'Street & Traffic'
+                sub2 = 'Signal & Electrical' if ('SIGNAL' in f_upper or 'LIGHT' in f_upper or 'CABINET' in f_upper) else 'Roadway & Curb'
+                disc = 'ELEC' if ('SIGNAL' in f_upper or 'LIGHT' in f_upper or 'CABINET' in f_upper) else 'CIVIL'
+                doc_code = f"ST-{idx:03d}"
+            elif '3D' in f_upper or 'VISUALIZATION' in f_upper or 'CONDOMINIUM' in f_upper:
+                sub1, sub2 = '3D & Visualization', 'Rendering'
+                disc = 'ARCH'
+                doc_code = f"DWG-3D-{idx:03d}"
+            elif any(geo in file_name for geo in ['arc_', 'circle_', 'ellipse_', 'line_', 'point2d_', 'point3d_', 'polyline2d_']):
+                sub1, sub2 = 'CAD Geometry', 'Primitives & Vectors'
+                disc = 'CAD'
+                doc_code = f"DWG-GEO-{idx:03d}"
+            elif any(m in file_name.lower() for m in ['pump', 'wheel', 'gripper', 'shaft', 'lever', 'plate', 'tray', 'trolley', 'robot', 'mechanical', 'gear']):
+                sub1, sub2 = 'Mechanical Equipment', 'Machine Component'
+                disc = 'MECH'
+                doc_code = f"DWG-MCH-{idx:03d}"
+            elif 'architectural' in file_name.lower() or 'title_block' in file_name.lower():
+                sub1, sub2 = 'Architectural', 'Floor & Structure'
+                disc = 'ARCH'
+                doc_code = f"DWG-ARC-{idx:03d}"
+            else:
+                sub1, sub2 = 'General Engineering', 'Layout'
+                disc = 'GEN'
+                doc_code = f"DWG-{idx:03d}"
+
+            author_name = user_names[idx % len(user_names)]
+            user_obj = CustomUser.objects.filter(username=author_name).first()
+            version = versions[idx % len(versions)]
+            status = statuses[idx % len(statuses)]
+            st = 'A' if status in ['Approved', 'Archived'] else 'B'
+            building = buildings[idx % len(buildings)]
+            equipment = equipments[idx % len(equipments)]
+            mfg = manufacturers[idx % len(manufacturers)]
+            cost_c = cost_centers[idx % len(cost_centers)]
+            floc = func_locations[idx % len(func_locations)]
+            wbs_code = f"WBS-{disc[:3]}-{idx:03d}"
+
+            tag_list = [disc.lower(), ext, sub1.lower().replace(' ', '_')]
+            if 'step' in file_name.lower():
+                tag_list.append('step_control')
+            if 'pressure' in file_name.lower():
+                tag_list.append('Pressure Main Connection')
+            if 'imperial' in file_name.lower():
+                tag_list.append('imperial')
+
+            doc = DrawingDocument(
+                st=st,
+                document=doc_code,
+                version=version,
+                user=user_obj,
+                user_name=author_name,
+                drawing=f"DWG-REF-{idx:03d}",
+                title=title,
+                sub1=sub1,
+                sub2=sub2,
+                manufacturer=mfg,
+                discipline_code=disc,
+                cost_center=cost_c,
+                wbs=wbs_code,
+                functional_location=floc,
+                keywords=f"{sub1}, {sub2}, {disc}, CAD, {ext.upper()}",
+                annotations_kv={"building": building, "equipment": equipment, "units": "Imperial" if "imperial" in file_name.lower() else "Metric", "format": ext.upper()},
+                tags=tag_list,
+                status=status,
+                file_name=file_name,
+                document_file=f"drawings/{file_name}"
             )
-        self.stdout.write(self.style.SUCCESS(f"Seeded {len(files_data)} drawing documents."))
+            created_docs.append(doc)
+
+        DrawingDocument.objects.bulk_create(created_docs)
+        self.stdout.write(self.style.SUCCESS(f"Seeded {len(created_docs)} Drawing Documents from dwg_samples."))
         self.stdout.write(self.style.SUCCESS("Database seeding completed successfully!"))
+
+
