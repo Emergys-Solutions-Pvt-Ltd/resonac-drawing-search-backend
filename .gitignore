@@ -1,0 +1,7 @@
+.env
+*.key.json
+*service-account*.json
+__pycache__/
+*.pyc
+drawing_metadata_validation_*.xlsx
+.venv/

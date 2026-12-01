@@ -1,6 +1,6 @@
 from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin
-from .models import CustomUser, PermissionItem, RolePermission, DrawingDocument
+from .models import CustomUser, PermissionItem, RolePermission, DrawingDocument, RepositorySource, IndexedFile, SapMetadata
 
 @admin.register(CustomUser)
 class CustomUserAdmin(UserAdmin):
@@ -47,10 +47,10 @@ class DrawingDocumentAdmin(admin.ModelAdmin):
         'effective_user', 'status', 'tags_preview', 'last_modified', 'file_name'
     )
     list_editable = ('status', 'st')
-    list_filter = ('status', 'st')
-    search_fields = ('document', 'title', 'sub1', 'sub2', 'file_name', 'user_name', 'keywords', 'manufacturer', 'discipline_code')
+    list_filter = ('status', 'st', 'origin', 'mapping_status')
+    search_fields = ('document', 'title', 'revision', 'file_path', 'sub1', 'sub2', 'file_name', 'user_name', 'keywords', 'manufacturer', 'discipline_code')
     ordering = ('-id',)
-    raw_id_fields = ('user',)
+    raw_id_fields = ('user', 'indexed_file', 'sap_metadata')
     fieldsets = (
         ('Document Identity', {
             'fields': ('st', 'document', 'version', 'title', 'status', 'file_name', 'document_file')
@@ -64,7 +64,14 @@ class DrawingDocumentAdmin(admin.ModelAdmin):
         ('Associations & Codes', {
             'fields': ('user', 'user_name', 'drawing')
         }),
+        ('SAP Key & Revision', {
+            'fields': ('revision', 'document_type', 'document_part', 'plant')
+        }),
+        ('Repository File', {
+            'fields': ('origin', 'indexed_file', 'sap_metadata', 'mapping_status', 'file_path', 'file_size')
+        }),
     )
+    readonly_fields = ('origin', 'mapping_status', 'file_path', 'file_size')
 
     def effective_user(self, obj):
         return obj.effective_user
@@ -77,3 +84,41 @@ class DrawingDocumentAdmin(admin.ModelAdmin):
     tags_preview.short_description = 'Tags'
 
 
+
+
+@admin.action(description='Scan selected sources now (and refresh mapping)')
+def scan_sources(modeladmin, request, queryset):
+    from .services.indexing import scan_and_map
+    summary = scan_and_map(queryset)
+    for scan in summary['scans']:
+        level = 'error' if scan['error'] else 'info'
+        modeladmin.message_user(request, f"{scan['source']}: " + (scan['error'] or
+            f"{scan['found']} files ({scan['created']} new, {scan['missing']} missing)"), level=level)
+
+
+@admin.register(RepositorySource)
+class RepositorySourceAdmin(admin.ModelAdmin):
+    list_display = ('name', 'source_type', 'location', 'is_active', 'is_upload_target',
+                    'last_scan_at', 'last_scan_status')
+    list_filter = ('source_type', 'is_active', 'is_upload_target')
+    search_fields = ('name', 'location')
+    readonly_fields = ('last_scan_at', 'last_scan_status', 'last_scan_message', 'created_at')
+    actions = [scan_sources]
+
+
+@admin.register(IndexedFile)
+class IndexedFileAdmin(admin.ModelAdmin):
+    list_display = ('file_name', 'source', 'file_type', 'file_size', 'last_modified', 'parsed_number',
+                    'mapping_status', 'is_duplicate', 'is_missing')
+    list_filter = ('source', 'mapping_status', 'file_type', 'is_duplicate', 'is_missing')
+    search_fields = ('file_name', 'relative_path', 'parsed_number')
+    raw_id_fields = ('sap_metadata',)
+    readonly_fields = ('first_seen', 'last_seen')
+
+
+@admin.register(SapMetadata)
+class SapMetadataAdmin(admin.ModelAdmin):
+    list_display = ('document_number', 'document_type', 'document_part', 'document_version', 'description',
+                    'revision', 'plant', 'mapping_status')
+    list_filter = ('mapping_status', 'document_type', 'plant', 'import_batch')
+    search_fields = ('document_number', 'description', 'equipment', 'material', 'file_name_hint')
